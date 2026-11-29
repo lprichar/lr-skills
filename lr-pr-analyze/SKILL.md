@@ -1,75 +1,82 @@
 ---
 name: lr-pr-analyze
-description: Explain the committed changes between two local Git refs as a concise, guided technical article for a human pull-request reviewer. Establish the PR's purpose, trace the changed behavior through relevant files, and highlight substantive concerns or overlooked edge cases.
+description: Explain committed changes between Git refs as a concise, visual, causally clear pull-request guided tour. Use for understanding the purpose, before/after behavior, flow, and relevant code before a human file-by-file review.
 argument-hint: "[target ref] [--source <ref>] [--target <ref>]"
 disable-model-invocation: true
 ---
 
 ## Goal
 
-Produce a **guided technical article**, not a classification report or exhaustive code review. Help a reviewer understand the PR quickly, then follow its implementation through the relevant files in a useful reading order.
+Help a human reviewer get up to speed on a PR, then navigate its changed files. Write a **concise technical article about the change**: what was different before, what is different now, why the implementation works that way, and what value or tradeoff results. The diff is essential evidence, not merely background. Explain the *meaning* of changed lines rather than narrating them line by line.
 
-**Tell the story of the change, not the story of the diff.** Start with the purpose, follow the interaction, request, event, or data flow through the implementation, and finish with the resulting value. Explain architectural decisions as they become relevant to that story. Prefer brevity over comprehensive commentary.
+Prefer a small, informative **Mermaid diagram followed by a short explanation** when it clarifies the change faster than prose. Do not force a diagram into a trivial PR.
 
-## Git comparison
+## Git scope and safety
 
-1. Use the checked-out branch or detached `HEAD` as the default **source**. Accept an explicit source branch or commit without checking it out. Treat a lone unflagged ref after the command as the **target** for backward compatibility; also accept `--source <ref>` and `--target <ref>` or clearly worded equivalents.
-2. If the target is unspecified, inspect local refs, the commit graph, and the reflog when available to infer the likely parent/target branch. Do not assume `main`, `master`, or the source's tracking upstream is the PR target. A branch's original parent is not recorded reliably by Git. If plausible targets materially differ, ask for the target rather than choosing arbitrarily.
-3. Distinguish the **target ref** from the **comparison point** (merge base). The target may have advanced since the source diverged; the merge base may therefore be an older SHA. If only a comparison commit can be identified, label that SHA as the inferred comparison point, not as a verified PR target.
-4. Use only local Git history and locally stored repository content. Do not query GitHub, Azure DevOps, production data, or other external sources. Do not fetch, checkout, modify files, or run tests.
-5. Analyze **committed changes only**. Exclude staged, unstaged, and untracked changes. When source differs from `HEAD`, read the source's content through Git (for example, `git show <source>:<path>`), not from the checked-out working tree.
-6. Resolve source and target refs to SHAs, calculate their merge base, and inspect the changed files using `git diff <target>...<source>`. Count commits unique to the source using `git rev-list --count <target>..<source>`. Use diff statistics for changed files and added/deleted lines. Explain unusual histories or comparison uncertainty when relevant.
-7. Read the actual diff, relevant surrounding code, and commit messages. Use commit messages to understand intent and the evolution of the change, but verify their claims against the code. A well-organized commit sequence may inform the narrative, but do not default to a commit-by-commit report.
+1. Default **source** to checked-out branch or detached `HEAD`; accept an explicit source branch/commit without checking it out. A lone positional ref means **target**; also accept `--source <ref>` and `--target <ref>` or clear equivalents.
+2. When the target is omitted, inspect local branch refs, the commit graph, and reflog (if available) to infer the likely PR target. Git does not reliably record a branch's parent; do not mistake the source's tracking upstream for the PR target or automatically assume `main`. Ask only if materially different comparisons remain plausible.
+3. Distinguish the target **ref** from the **comparison point** (merge base), which can be an older SHA when the target has moved. If you only know the fork commit, do not mislabel it as a confirmed target branch.
+4. Work **read-only** using local Git data. Do not checkout, fetch, update refs, edit the working tree, query hosting systems or production, or run builds/tests. Exclude staged, unstaged, and untracked changes from the analysis; mention them briefly only if present.
+5. Resolve source and target SHAs and merge base; inspect `git diff <target>...<source>` (the merge-base-to-source diff). Count unique source commits with `git rev-list --count <target>..<source>`. Read actual diffs, commit titles/bodies, relevant surrounding code and comments. Verify inferred intent against implementation. When source differs from HEAD, use ref-addressed reads (such as `git show <source>:<path>`); never mistake working-tree content for source-ref content.
+6. Use commit structure to understand the evolution of the PR if useful, but do not produce a commit-by-commit report by default.
 
-## Analyze before writing
+## Investigate before explaining
 
-- Infer the PR's **purpose** from code and history. Separate observed behavior from inferred intent.
-- Recognize **Trivial** (cosmetic or mechanical), **Implementation** (internals changed, behavior preserved), **Behavior** (observable outcome changed), and **Architectural** (significant changes to design or structure). These are internal analysis categories, **not output headings**. A single file can contain several types of change.
-- Trace the change as a coherent sequence: what triggers it, how it is processed, which decisions or rules matter, and what the user or system gains. For backend or infrastructure PRs, begin with the relevant entry point, event, or dependency instead of inventing a UI story.
-- Identify meaningful tests and introduce them alongside the behavior they verify. Briefly group repetitive, trivial edits to remove noise, preferably in one sentence near the start rather than a separate review section.
-- Account for every **non-generated changed file**, but group related or mechanical files in the narrative. Do not produce a second, redundant file checklist.
-- Exclude generated files, snapshots, designer output, and similar mechanical artifacts from the manual review tour. Mention meaningful schema or data transformations through the relevant migration or authored code. Do not treat migration logic as disposable merely because it was scaffolded.
-- Identify only concrete concerns supported by code. Distinguish confirmed defects from plausible risks. Do not assume an application-service interface is an external public API without repository evidence.
-- Consider potentially overlooked edge cases, especially boundary values, state transitions, ordering, concurrency, and real data distributions. Research them in the local code when possible. Do not turn ordinary unknowns or deliberate behavior into questions.
+- Identify the **purpose** from commits and code, and the key **before/after** behavioral differences.
+- Trace the important path through UI, events, state/selectors/effects, application services, domain services/managers, persistence, or whatever layers the change actually touches. Read *unchanged* code when needed to understand why the changed code works, including timing, dependencies, and invariants; mark unchanged context clearly.
+- Focus on the **causal chain** behind non-obvious choices. Especially investigate why an operation must happen at a particular time, why an event fires or fails to fire, why state is cached, or why a simpler-looking approach may not work. Distinguish demonstrated reasons from conjecture. Do not bury this insight under a list of surface-level changes.
+- Internally classify changes as Trivial, Implementation, Behavior, or Architectural, but **do not organize output by those labels**. One file can contain several kinds of change.
+- Account for every meaningful non-generated changed file, grouping closely related files/tests inline; dispense with trivial noise in at most a sentence. Exclude generated output and snapshots from the review path. Explain authored or consequential migration logic and schema/data changes when present.
+- Identify only important, code-grounded concerns. Do not invent external API consumers, generic business questions, or absence-of-tests concerns without evidence of meaningful missing coverage.
+
+## Mermaid diagrams: useful, small, accurate
+
+Put an appropriate Mermaid diagram **early in the Guided tour**, ahead of detailed prose, when it can replace substantial explanation or refresh a complex subsystem:
+
+- **`sequenceDiagram`** for calls, events, asynchronous loads, callbacks, or timing across components/services. Use it to explain *why* ordering/subscriptions matter, not merely to draw a call stack.
+- **`flowchart TD` / `flowchart LR`** for business decisions, state transitions, and before/after activity flows. Prefer this over a full UML activity diagram for compatibility and readability.
+- **`erDiagram`** for material entity/relationship changes or when a compact EF Core model refresher is essential. Inspect actual entity classes, navigation properties, configurations and cardinalities. Do not confuse DTOs with persisted entities.
+- For a simple UI move, property rename, or short linear change, **skip the diagram** if it would restate one sentence. Normally include **zero or one** diagram; use a second only when it explains a fundamentally different dimension (for example, request sequence plus changed entity relationships).
+- Keep diagrams focused (typically 4-8 participants/nodes, few branches). Use short labels, valid standard Mermaid fenced blocks (` ```mermaid `) compatible with VS Code Markdown preview. Avoid custom themes, HTML, experimental syntax and unwieldy source-code names in labels.
+- Include unchanged components/steps only when useful for orientation; distinguish the changed part in the adjacent explanation. Do not invent interactions or relationships. If diagramming would require guessing, omit it.
 
 ## Output
 
 ### Summary
 
-Keep this section concise and factual:
+Retain this compact factual orientation:
 
-- **Source:** ref and abbreviated SHA (note when different from `HEAD`)
-- **Target:** ref and abbreviated SHA, or explicitly unresolved
-- **Comparison point:** merge-base SHA and any material clarification about branch divergence
-- **Size:** commits unique to source relative to target, files changed, lines added/deleted
-- **Working tree:** report status, but explicitly exclude uncommitted changes
-- **Purpose:** 2-4 sentences explaining what the PR is trying to accomplish and its scope, drawing on commit messages and code; label inferred intent when appropriate
+- **Source:** ref and short SHA; note when different from `HEAD`.
+- **Target:** ref and short SHA (or clearly unresolved).
+- **Comparison point:** merge-base SHA and relevant divergence clarification.
+- **Size:** unique source commits, changed files, added/deleted lines.
+- **Working tree:** only mention if uncommitted changes exist; they are excluded.
+- **Purpose:** 2-4 sentences explaining intent, meaningful before/after outcome, and scope. Incorporate useful commit-message context, labeling uncertain intent as inferred.
 
 ### Guided tour
 
-Write a **short technical article** with descriptive, numbered stages that a reviewer can follow through the files. This is also the suggested review order; do not append another review-order list.
+Produce a **short, readable article**, not category sections or a duplicate review-order checklist. Open with the overall effect, then take the reader through the change in a progressive order. Usually begin at the user interaction, event, or system entry point and follow the changed behavior through its implementation to the outcome; vary the order when dependencies make a different explanation clearer.
 
-- Use a logical, progressive narrative, generally from user-visible interaction or system entry point to implementation and final result. Change the starting point when the code's dependencies make another sequence more understandable.
-- Each stage should open with a topic sentence explaining *what happens and why it matters*, so the reader can anticipate the details that follow. Each subsequent stage should build on the previous one.
-- Explain meaningful **before/after** differences, not just enumerate symbols or code edits. Weave architectural and behavioral implications naturally into the story.
-- Name the relevant **relative file paths** inline, preferably as editor-clickable references. Group files that belong to the same step, and put tests next to the behavior they exercise.
-- If there is trivial noise worth dismissing, group it briefly at the start of the tour, then focus on substantive changes. Do not let a long trivial-file listing obscure the story.
-- Use as many stages as the PR needs, usually 2-5. For a tiny PR, one or two short stages are enough. Do not pad to fill a template.
+1. If justified, lead with a **small Mermaid diagram** and one sentence identifying the changed behavior it illustrates. Otherwise go straight to prose.
+2. Use **2-4 short paragraphs or small, descriptive sections** (fewer for a tiny PR). Each begins with a claim that makes the next details predictable. Explain what changed *from before to after*, why it matters, and the most important causal details. Avoid symbol inventories, repeated facts, and long bullet lists.
+3. Weave changed **files into the narrative in a sensible reading order**, putting related tests alongside their behavior. The article itself is the review route. Do not append a file-by-file inventory. Group or briefly dismiss trivial files without hiding material changes.
+4. When a change looks complicated, explain **why that complexity exists**, anchored in actual code and comments. Example of the desired *style*, not assumed facts: "The default is computed once to preserve a user's manual toggle. But candidate updates arrive before loading completes; a selector keyed only to candidates never fires again when loading becomes false. The parent therefore also listens for a state change before choosing the default." Prefer this tight cause/effect explanation over naming every handler.
+5. Be conversational and precise, as a thoughtful engineer explaining the change to a colleague. For larger PRs use a brief intro that previews the stages; for small PRs do not add ceremonial introductions.
 
 ### Concerns
 
-**After** the guided tour, list only meaningful, evidence-based issues that deserve extra scrutiny. Point to specific code, explain the possible impact, and label suspected risks as such. Do not repeat the entire tour or manufacture concerns. Omit if none.
+Place **after the tour**. Include only substantial, evidence-based risks, not routine confirmation requests. For each concern, state the observed evidence, potential consequence, and specific source location. Mark hypotheses as suspected; omit the section entirely if none.
 
 ### Edge cases worth exploring
 
-**Optional.** Include **at most two** consequential scenarios suggested by specific changed logic that may not have been considered. Make each scenario concrete and explain its potential consequence and related file(s). Prefer a scenario the reviewer can investigate, not an open-ended request for confirmation. If it can be resolved from the local repository, resolve it instead of asking.
+Optional, at most **two** high-value cases suggested by changed logic (race/order, boundary conditions, important data distributions, state transitions). Investigate with local source before asking. Avoid hypothetical external consumers, obvious intended behavior, and questions already answered in the tour. Omit when none.
 
-Do **not** ask generic questions about external APIs, business intent, production volume, or whether clearly deliberate behavior is intended. Raise those only when the changed code supplies a specific reason the answer could affect correctness or performance. Omit the section entirely if nothing important qualifies.
+## Clickable source references
 
-### Generated files excluded
+- Favor actual editor-clickable links for changed files, methods, and evidence, including **line numbers** when known. Resolve paths/lines against the **source ref**, not merely the checked-out files; never fabricate line numbers or pretend a ref-specific location is the checked-out file.
+- Use Markdown links with verified repository-relative paths (for example, `[CardSetsComponent.razor.cs](src/SomePath/CardSetsComponent.razor.cs#L178)`) when the client resolves them. When it does not, prefer clearly copyable `relative/path/File.cs:178` references rather than broken or speculative links. In VS Code chat, follow its supported file-reference convention when available.
+- Link Concerns directly to the evidence, not just to a directory or generic file name.
 
-If applicable, identify excluded generated file groups in **one short line**, noting any meaningful migration effects already explained in the tour. Otherwise omit this section.
+## Concision rules
 
-## Writing constraints
-
-Optimize for getting a human up to speed **fast**. The summary orients; the tour teaches; concerns and edge cases come last. Avoid redundant classifications, duplicated file inventories, repetitive caveats, and speculative filler. Do not claim to have verified production data, external consumers, or test outcomes.
+**Get the reader oriented first.** Spend words on causal explanations, not exhaustive descriptions. Diagrams should **replace** prose, not add another redundant layer. Do not enumerate all symbol edits, repeat the diff in prose, report empty sections, generate generic questions, or claim tests/production data were checked. Do not change files or run tests unless explicitly requested in a separate task.
