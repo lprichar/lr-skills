@@ -1,81 +1,75 @@
 ---
 name: lr-pr-analyze
-description: Produce a guided tour of a Git branch as a pull request. Explain its purpose, classify changes, summarize architectural and behavioral impacts, identify concerns and open questions, and suggest an efficient human review order.
-argument-hint: "[target branch or ref, optional]"
+description: Explain the committed changes between two local Git refs as a concise, guided technical article for a human pull-request reviewer. Establish the PR's purpose, trace the changed behavior through relevant files, and highlight substantive concerns or overlooked edge cases.
+argument-hint: "[target ref] [--source <ref>] [--target <ref>]"
 disable-model-invocation: true
 ---
 
 ## Goal
 
-Analyze the committed changes on the current Git branch as a pull request. Produce a guided tour that helps a human reviewer understand the **purpose** of the changes, their impact, and an efficient order for reviewing the files.
+Produce a **guided technical article**, not a classification report or exhaustive code review. Help a reviewer understand the PR quickly, then follow its implementation through the relevant files in a useful reading order.
 
-This is a review guide, not a comprehensive code review. Explain what changed, why it matters, and what deserves human attention. Distinguish observed facts from inferred intent.
+**Tell the story of the change, not the story of the diff.** Start with the purpose, follow the interaction, request, event, or data flow through the implementation, and finish with the resulting value. Explain architectural decisions as they become relevant to that story. Prefer brevity over comprehensive commentary.
 
-## Change classifications
+## Git comparison
 
-- **Trivial:** Formatting, cosmetic changes, renames, and straightforward additions with no meaningful behavior change.
-- **Implementation:** Internal implementation changes that preserve externally observable behavior. Related tests should retain equivalent expectations.
-- **Behavior:** Changes to observable outcomes or workflows. Related tests may change their Given/When/Then conditions or expected results.
-- **Architectural:** Significant changes to patterns, abstractions, dependencies, data models, or system structure.  Things that cannot easily be undone.
+1. Use the checked-out branch or detached `HEAD` as the default **source**. Accept an explicit source branch or commit without checking it out. Treat a lone unflagged ref after the command as the **target** for backward compatibility; also accept `--source <ref>` and `--target <ref>` or clearly worded equivalents.
+2. If the target is unspecified, inspect local refs, the commit graph, and the reflog when available to infer the likely parent/target branch. Do not assume `main`, `master`, or the source's tracking upstream is the PR target. A branch's original parent is not recorded reliably by Git. If plausible targets materially differ, ask for the target rather than choosing arbitrarily.
+3. Distinguish the **target ref** from the **comparison point** (merge base). The target may have advanced since the source diverged; the merge base may therefore be an older SHA. If only a comparison commit can be identified, label that SHA as the inferred comparison point, not as a verified PR target.
+4. Use only local Git history and locally stored repository content. Do not query GitHub, Azure DevOps, production data, or other external sources. Do not fetch, checkout, modify files, or run tests.
+5. Analyze **committed changes only**. Exclude staged, unstaged, and untracked changes. When source differs from `HEAD`, read the source's content through Git (for example, `git show <source>:<path>`), not from the checked-out working tree.
+6. Resolve source and target refs to SHAs, calculate their merge base, and inspect the changed files using `git diff <target>...<source>`. Count commits unique to the source using `git rev-list --count <target>..<source>`. Use diff statistics for changed files and added/deleted lines. Explain unusual histories or comparison uncertainty when relevant.
+7. Read the actual diff, relevant surrounding code, and commit messages. Use commit messages to understand intent and the evolution of the change, but verify their claims against the code. A well-organized commit sequence may inform the narrative, but do not default to a commit-by-commit report.
 
-Classify **changes**, not entire files: a file may contain several categories.
+## Analyze before writing
 
-## Approach
-
-1. Use the currently checked-out branch, or detached `HEAD`, as the source. Treat any text supplied after the skill command as an explicit target Git ref.
-2. If no target is supplied, inspect local branch refs, commit graph, and reflog (if available) to infer the most plausible target or parent branch. Do not assume that `main`, `master`, or the branch's tracking upstream is the PR target. Branch ancestry can be ambiguous; if multiple candidates are plausible, state the uncertainty and ask for the target rather than silently choosing one.
-3. Use only local Git commands and locally available repository files. Do not query GitHub, Azure DevOps, production systems, or other external sources. Do not fetch, checkout, reset, modify files, or run tests.
-4. Analyze **committed changes only**. Exclude both staged and unstaged changes, including untracked files. Report any uncommitted work separately without including it in the PR analysis.
-5. Resolve and report source and target SHAs and their merge-base SHA. The merge base is the **comparison point**, and may be an older commit even if the target branch has advanced. A merge-base SHA does not by itself prove which branch was originally intended as the PR target.
-6. Use `git diff <target>...HEAD` (equivalent to diffing the merge base against `HEAD`) for files, content, and line statistics. Use `git rev-list --count <target>..HEAD` for commits reachable from the source but not the target. Explain unusual histories or comparison limitations when material.
-7. Inspect the relevant diffs, commit messages, and surrounding code sufficiently to understand the changes and infer their purpose. Do not infer intent solely from filenames or commit titles.
-8. Identify architectural and behavioral changes, followed by implementation and trivial changes. Identify specific concerns supported by the changes.
-9. Identify **open questions** that a human reviewer, domain expert, or further research should resolve, such as production data characteristics, likely performance at scale, deployment assumptions, compatibility, or business rules. Frame these as questions, explain why they matter, and reference the relevant changes. Do not invent production facts or assert that a hypothetical risk is an actual defect.
-10. Identify generated files, snapshots, and designer output. **Exclude generated files from the manual review order**, but report them as excluded and mention material effects they represent. For example, explain what an EF Core migration changes, including schema or data transformations, without asking the reviewer to inspect generated snapshot or designer files.
-11. Organize manually reviewable files in a logical review order. Group related files and place tests alongside the functionality they validate. Account for **every non-generated changed file** in the review order, grouping minor files when helpful.
+- Infer the PR's **purpose** from code and history. Separate observed behavior from inferred intent.
+- Recognize **Trivial** (cosmetic or mechanical), **Implementation** (internals changed, behavior preserved), **Behavior** (observable outcome changed), and **Architectural** (significant changes to design or structure). These are internal analysis categories, **not output headings**. A single file can contain several types of change.
+- Trace the change as a coherent sequence: what triggers it, how it is processed, which decisions or rules matter, and what the user or system gains. For backend or infrastructure PRs, begin with the relevant entry point, event, or dependency instead of inventing a UI story.
+- Identify meaningful tests and introduce them alongside the behavior they verify. Briefly group repetitive, trivial edits to remove noise, preferably in one sentence near the start rather than a separate review section.
+- Account for every **non-generated changed file**, but group related or mechanical files in the narrative. Do not produce a second, redundant file checklist.
+- Exclude generated files, snapshots, designer output, and similar mechanical artifacts from the manual review tour. Mention meaningful schema or data transformations through the relevant migration or authored code. Do not treat migration logic as disposable merely because it was scaffolded.
+- Identify only concrete concerns supported by code. Distinguish confirmed defects from plausible risks. Do not assume an application-service interface is an external public API without repository evidence.
+- Consider potentially overlooked edge cases, especially boundary values, state transitions, ordering, concurrency, and real data distributions. Research them in the local code when possible. Do not turn ordinary unknowns or deliberate behavior into questions.
 
 ## Output
 
 ### Summary
 
-- **Source:** branch/ref and abbreviated SHA
-- **Target:** branch/ref and abbreviated SHA, or clearly state if unresolved
-- **Comparison point:** merge-base SHA
-- **Size:** commits unique to source relative to target; changed files; lines added/deleted
-- **Working tree:** note uncommitted changes, if any, as excluded
-- **Purpose:** 2–4 sentences explaining what this PR is trying to accomplish and its scope, marking uncertain intent as inferred
+Keep this section concise and factual:
 
-### Architectural changes
+- **Source:** ref and abbreviated SHA (note when different from `HEAD`)
+- **Target:** ref and abbreviated SHA, or explicitly unresolved
+- **Comparison point:** merge-base SHA and any material clarification about branch divergence
+- **Size:** commits unique to source relative to target, files changed, lines added/deleted
+- **Working tree:** report status, but explicitly exclude uncommitted changes
+- **Purpose:** 2-4 sentences explaining what the PR is trying to accomplish and its scope, drawing on commit messages and code; label inferred intent when appropriate
 
-Summarize meaningful structural changes and reference the relevant files. Omit if none.
+### Guided tour
 
-### Behavioral changes
+Write a **short technical article** with descriptive, numbered stages that a reviewer can follow through the files. This is also the suggested review order; do not append another review-order list.
 
-Summarize changes to observable behavior or workflows and reference the relevant files. Omit if none.
+- Use a logical, progressive narrative, generally from user-visible interaction or system entry point to implementation and final result. Change the starting point when the code's dependencies make another sequence more understandable.
+- Each stage should open with a topic sentence explaining *what happens and why it matters*, so the reader can anticipate the details that follow. Each subsequent stage should build on the previous one.
+- Explain meaningful **before/after** differences, not just enumerate symbols or code edits. Weave architectural and behavioral implications naturally into the story.
+- Name the relevant **relative file paths** inline, preferably as editor-clickable references. Group files that belong to the same step, and put tests next to the behavior they exercise.
+- If there is trivial noise worth dismissing, group it briefly at the start of the tour, then focus on substantive changes. Do not let a long trivial-file listing obscure the story.
+- Use as many stages as the PR needs, usually 2-5. For a tiny PR, one or two short stages are enough. Do not pad to fill a template.
 
 ### Concerns
 
-List concrete, evidence-based issues or potentially problematic changes worth checking. Explain the evidence and potential impact. Separate confirmed defects from suspected risks. Omit if none.
+**After** the guided tour, list only meaningful, evidence-based issues that deserve extra scrutiny. Point to specific code, explain the possible impact, and label suspected risks as such. Do not repeat the entire tour or manufacture concerns. Omit if none.
 
-### Questions for the reviewer
+### Edge cases worth exploring
 
-List important open questions that cannot be answered confidently from the local repository alone. Prioritize questions affecting correctness, performance, production data, compatibility, deployment, or business intent. For each, state **why it matters** and where in the changes it arises. Do not turn routine unknowns into filler questions. Omit if none.
+**Optional.** Include **at most two** consequential scenarios suggested by specific changed logic that may not have been considered. Make each scenario concrete and explain its potential consequence and related file(s). Prefer a scenario the reviewer can investigate, not an open-ended request for confirmation. If it can be resolved from the local repository, resolve it instead of asking.
 
-### Suggested review order
-
-Prefer this progression, adjusting within groups to follow dependencies:
-
-1. **Trivial:** Eliminate noise and establish context.
-2. **Architectural:** Understand new structures and patterns.
-3. **Behavior:** Follow main functional changes and relevant tests.
-4. **Implementation:** Examine internal supporting changes and remaining tests.
-
-For each file or closely related group, give relative file paths (clickable when supported), a concise description, the classification(s), and any specific aspect worth verifying. Cover every non-generated changed file, but group repetitive changes to keep the guide readable.
+Do **not** ask generic questions about external APIs, business intent, production volume, or whether clearly deliberate behavior is intended. Raise those only when the changed code supplies a specific reason the answer could affect correctness or performance. Omit the section entirely if nothing important qualifies.
 
 ### Generated files excluded
 
-Briefly identify generated files or groups omitted from manual review. Explain meaningful schema or data effects through their human-authored source or migration files. Omit if none.
+If applicable, identify excluded generated file groups in **one short line**, noting any meaningful migration effects already explained in the tour. Otherwise omit this section.
 
-## Style and boundaries
+## Writing constraints
 
-Be concise, concrete, and organized around the reviewer's reading experience. Avoid repeating information across sections. Do not claim to have checked production data, external services, or test results. Do not change repository state or run tests unless explicitly requested in a separate task.
+Optimize for getting a human up to speed **fast**. The summary orients; the tour teaches; concerns and edge cases come last. Avoid redundant classifications, duplicated file inventories, repetitive caveats, and speculative filler. Do not claim to have verified production data, external consumers, or test outcomes.
