@@ -1,108 +1,107 @@
 ---
 name: pr15
-description: Explain a Git pull request in one minute and make its important mechanics understandable in five. Analyze committed source-versus-target changes, show concise Mermaid diagrams and clickable code evidence, and optionally capture safe runtime screenshots.
-argument-hint: "[target] [--source <ref>] [--target <ref>] [--include-images]"
+description: Explain a Git pull request in one minute and its important mechanics in five. Use committed diffs, purposeful visual explanations, business-rule comparisons, layered call/data-flow diagrams, and clickable code evidence; optionally capture safe runtime screenshots.
+argument-hint: "[--task <number>] [--source <ref>] [--target <ref>] [--include-images]"
 disable-model-invocation: true
 ---
 
-<!-- pr15 v1.0 | VS Code Copilot skill | formerly lr-pr-analyze V4.2 -->
+<!-- pr15 v2.0 | VS Code Copilot user skill -->
 
-# Goal
+# Mission
 
-Help a reviewer understand a PR in **one minute**, then **grok its essential mechanics in five**. The diff is central evidence: show what changed, what it does, and **why** it was implemented that way. Make this a compact, diagram-led technical article that guides a subsequent human file-by-file review, not an exhaustive code review, commit list, or category inventory.
+Help a human understand **what changed and why** in one minute, then **how it works** in five. Write a concise, journalist-like guided tour of the PR, grounded in its committed diff and surrounding code. Preserve the diff's before/after story. Explain difficult causal relationships, not just files, categories or calls. Guide an eventual file-by-file review without replacing it.
 
-Optimize for diverse PRs: UI-only, workflow/state, backend/service, database/model, refactor, performance, infrastructure, tests. Choose the visualization that actually explains *this* change; do not copy the shape of a previous PR.
+**Find the central insight before choosing a format.** Ask internally: *What is the single most important thing a reviewer must understand about this PR?* Choose the shortest combination of text, diagram, table or concrete example that makes it obvious. A visualization that merely draws dependencies or restates the prose is worse than none.
 
-# Arguments and Git safety
+# Arguments and source selection
 
-- Parse `--source <branch-or-SHA>`, `--target <branch-or-SHA>`, and opt-in `--include-images`. A lone positional ref means target. Default source to `HEAD`.
-- Resolve exact source and target SHAs from **local** Git. If target is omitted, infer from local refs, graph and reflog; a source branch's tracking upstream is not necessarily the target. Ask only if plausible targets materially change the diff.
-- Identify merge base separately from the *target tip*. A supplied target SHA equal to merge base says nothing about whether a named target branch subsequently advanced.
-- Read committed changes only: `git diff <target>...<source>`, `git rev-list --count <target>..<source>`, commit messages, comments, code and tests. Ignore staged, unstaged and untracked changes, including the working-tree version of files when source differs from `HEAD`. Read source-ref files via `git show <source>:<path>` as needed.
-- For ordinary review do **not** fetch, check out, create/remove worktrees, build, run tests, start services or change files. Exclude generated files from the review tour; mention meaningful migrations/schema transformations. Account for meaningful authored changes without listing noise.
-- File and line links must be verified against the source ref. Use clickable workspace-relative links when the workspace is at that source; otherwise use an exact SHA:path:line reference or a verified ref-specific link rather than linking to the wrong version. Link components on first important mention, and risks to exact evidence; avoid link clutter.
+- Accept `--task <number>` (optional), `--source <local-ref-or-SHA>` (defaults to `HEAD`), `--target <local-ref-or-SHA>` (optional), and `--include-images` (opt-in runtime screenshots). A lone positional ref is the target, for backward compatibility.
+- Resolve exact source and target SHAs using local Git. If target is omitted, infer the likely parent from branch graph, refs and reflog; never blindly equate the tracking upstream with PR target. If ambiguity materially changes the diff, state the uncertainty and ask instead of silently choosing.
+- Distinguish **target ref tip** from **merge base**. A target SHA equal to the merge base does not prove the named branch has not since advanced.
+- Compare committed content at the *supplied refs*: `git diff <target>...<source>` for file/content changes and `git rev-list --count <target>..<source>` for source-only commits. Read commit messages, code comments, tests and related unchanged code. Ignore uncommitted work for PR attribution.
+- **Context reads are allowed.** Search and read repository working-tree files, including unchanged files, to navigate and understand relationships. However, if working-tree content is dirty or checked out at another ref, use `git show <source>:<path>` / `git grep <pattern> <source>` for authoritative source-commit evidence. Never treat a working-tree edit as a PR change. This distinction is important for Assisted Permissions.
+- Normal analysis is read-only: no fetch, checkout, worktree creation/removal, build, tests, app launch or project-file edits. Generated files are excluded from manual review, but explain meaningful migration/schema/data transformations.
+- `--task` is a report identifier, not permission to query an issue tracker. Use it in the report heading, e.g. `#4352: Choose a sketch card set`; request a matching session title *only if the host supports setting it*, otherwise do not claim the session was renamed.
 
-# Investigation
+# Investigate the change
 
-- Infer **purpose** from commit messages and diff. Explain concrete before/after, not merely that files moved.
-- Trace actual entry points: user click, route load or refresh, background trigger, CLI invocation, API request. Read relevant unchanged code for orientation and code comments for intent.
-- For async paths establish who starts calls, sequential versus parallel execution, non-deterministic completion, dispatches, selectors/state notifications, and any real readiness barrier. Never invent joins, ordering or waiting guarantees.
-- Find the *causal subtlety*: why an observer is needed, why state is cached or recomputed, why a refactor matters, why a guard is necessary, and why a simpler approach might fail. Explain only what code supports.
-- Prioritize changed behavior and user value. Internally classify trivial / implementation / behavior / architecture, but do not output category sections.
-- Treat concern as evidence of possible trouble, not generic skepticism. Investigate before posing questions; do not invent external clients or speculative business requirements.
+1. Derive **purpose** from the diff and commit messages. Contrast before and after and identify user/system value. Distinguish intent inferred from commits from verified behavior.
+2. Find real entry points: page load/refresh, user action, handler, scheduled action, API request, migration. Explain only the relevant unchanged system context.
+3. **Prioritize data shapes and boundaries:** inspect changed DTOs, entities, properties, optionality, validation attributes, mappings, query projections, serialization, and schema; and changed interfaces, method signatures, contracts and responsibility across UI / AppService / service / manager / persistence. Say what crosses each boundary, who validates/transforms it, and what's newly required or returned. Do not invent external consumers merely because an interface is public.
+4. Find structural reuse: which *actual* pages/components consume a shared component, which services it calls, which manager performs domain work, and what DTO/entity comes back. Distinguish composition, dependencies, runtime calls and data responses.
+5. For async flows identify who initiates each operation, independent vs sequential work, arbitrary completion order, state/selector notifications, error paths and **the actual condition that makes results ready**. Never invent a wait/join or imply ordering that code does not enforce.
+6. Find the surprising **why**: why caching, guard, event subscription, extra mapping or type change exists; what simpler implementation fails to handle. Verify by reading tests and relevant comments.
+7. Classify internally as trivial / implementation / behavior / architecture, but don't organize output by these labels. Group noise, connect important files to the explanation, and keep all meaningful authored changes accounted for.
 
-# Visualization rules
+# Choose the right explanation
 
-**Prefer visuals for nontrivial PRs, but never require a specific diagram type or count.** Mermaid must render in VS Code Markdown preview. Choose from:
+Before rendering any visual, formulate the *question it answers*. Show the outcome, not just a code-dependency inventory. Prefer these in roughly this order **as appropriate to the PR**:
 
-- **Sequence:** user-to-UI-to-service/manager, effect dispatch and completion, concurrent loads, error/return, or cross-component call flow. Show concrete initiator(s), `par` only for independently started work, and where readiness is (or is not) guaranteed.
-- **Flowchart:** state transitions, guards, caching, actions, validation, navigation/refresh and alternate entry points. Merge paths only when the real code converges.
-- **ERD:** important EF Core entities and verified relationships; DTOs are not entities. Add only the relationships needed to understand the change.
-- **Before/after:** use a compact paired diagram or short contrasts if architectural ownership or behavior changes substantially.
+- **Business rules / distinct scenarios:** a compact before/after or scenario table (Add vs Edit, existing vs legacy, authorized vs read-only). Keep rules anchored in specific DTOs, services and code.
+- **Numerical or validation changes:** one or two concrete **Given / When / Then** examples, ideally based on tests. Show actual inputs and before/after outputs. Example: 100 required, 100 accepted, 10 sent => prior waste 0%, new waste 10% *if that matches the implementation*. Never fabricate expected values.
+- **Shared components, data shapes and boundaries:** a **layered Mermaid flowchart** with subgraphs `Pages & Components`, `AppServices`, `Services / Managers`, optionally `Persistence`. Show actual component composition and consumers, precisely named method calls, and labeled return DTOs/entities. Use distinct arrow styles or clear labels for **contains/uses**, **calls**, and **returns data**. Verify *every* class/method/type; don't collapse separate Add and Edit modals into a fictitious `Add/Edit Modal` class. Highlight changed edges/nodes by concise annotation, not excessive decoration.
+- **Asynchronous interactions:** Mermaid **sequence diagram** with exact, distinct participants, real initiators, `par/and` only where operations truly proceed independently, completion/dispatch notifications and the readiness condition. Show meaningful entry paths, including refresh into a selected state when applicable.
+- **Decisions, state transitions or lifecycle:** Mermaid **flowchart** with actual guards, alternate entry paths, user choices and outcomes. Do not omit the source of a state change or invent a trigger.
+- **Entity relationships:** Mermaid **ERD** based on EF models, highlighting verified key relations and schema changes. Do not draw DTOs as EF entities.
+- **Simple change:** a short, well-written paragraph may be the best visualization.
 
-One diagram is the normal choice. Use two when they answer **different essential questions**, such as sequence (who/when) and flowchart (decision/state), not to satisfy a quota. For a trivial PR, no diagram may be better. Keep diagrams small, labels short, clear, and based on verified code; do not pretend unchanged context is new. No decorative themes, HTML labels or unsupported Mermaid interactivity.
+Use the smallest effective number of visuals. One is common, **zero is fine, two or several small focused visuals are fine when they explain different necessary questions**. Never force a sequence diagram when the real insight is a business rule or shared architecture. Consider before/after diagrams when ownership or boundary changes matter.
 
-**Diagrams replace words.** Do not narrate every arrow afterward. Provide one brief paragraph for the essential non-obvious causal explanation and one for important before/after or implications, if needed.
+Mermaid must work in ordinary VS Code Markdown preview: simple syntax, short readable labels, no HTML or tool-specific rendering extensions. **Use precise class names** for participants; add human-friendly labels only without changing identity. If showing `CardSetIdChanged(null)`, explain *why the selected card set is cleared* rather than leaving a cryptic call. Show unchanged supporting pieces as context, not as changes. Diagrams should **replace redundant prose**, not multiply it.
+
+# Clickable evidence
+
+- Link important components/classes on first introduction and every item in the review path, including **each DTO by its actual filename**. Link specific methods and concerns to verified source lines when supported by the client. Use the working repository's valid relative paths and line fragments (`#L123`) only if they resolve to the analyzed source; otherwise use ref-specific permalinks or explicit `SHA:path:line` and avoid misleading links.
+- Avoid links on every repetition. Mermaid node text need not be clickable; introduce the exact file via an adjacent concise link or legend.
+- Do not cite an invented type, file, method, call, test or line number.
 
 # Output: two reading speeds
 
-Use Markdown with these sections, adjusting their weight to the actual PR.
-
-## PR analysis: <short informative title>
+## PR analysis: [#task when given] <specific descriptive title>
 
 ### Snapshot
 
-A **compact metadata line or bullets**: Source and SHA, Target and SHA, comparison point (merge base), commit/file/+/- size. Note checked-out ref mismatch or dirty tree only if consequential. Keep execution details out of the lead. Do not describe target movement without evidence.
+Very short source SHA, target SHA, merge base, commit/file/+/- count, and meaningful working-tree/ref caveats. No inflated execution narrative.
 
 ### Executive summary | 1 minute
 
-- **Purpose:** one short bullet describing the user's or system's goal.
-- **Before → After:** one or two bullets saying what actually changed, and the value or tradeoff.
-- **Why it matters:** one bullet for the biggest architectural/behavioral insight. Omit if redundant.
-
-Avoid a paragraph hidden inside a bullet. Commit-message-derived intent is valuable, but distinguish inferred intent from observed implementation.
+- **Purpose:** one crisp sentence, grounded in diff and commits.
+- **Before -> After:** one or two scan-friendly bullets of the key behavioral/structural change.
+- **Why it matters:** the key user benefit, data contract, business rule or architectural implication, only if not already obvious.
+- If relevant, use a **small business-rule table or one concrete before/after numerical example here** instead of another paragraph.
 
 ### Guided tour | 5 minutes
 
-Lead with the most revealing Mermaid diagram (or screenshot if it better orients the user). If a second diagram is genuinely needed, place it immediately nearby. Add **1–3 short paragraphs or 2–4 concise bullets** explaining what the diagrams cannot: why the design is surprising, changes from before, and where the reviewer should look. Mention clickable source files naturally in an effective reading order. Do not duplicate the whole Summary or create a separate file-by-file inventory.
+- Start with the single most explanatory visual/diagram, table, screenshot, or contrast. State the question it answers in a short introductory sentence.
+- Follow with **1-3 short paragraphs or 2-5 concise bullets** about causal details, changed interfaces/data shapes, important boundaries, and before/after. Avoid narrating every diagram arrow.
+- Weave file review order naturally into the narrative; for a multi-file change optionally add a compact **Review path** with explicit clickable files in suggested order (including DTOs and tests), not anonymous references like "the two DTOs." Remove noise early and keep generated files out.
+- Define unfamiliar domain terms inline; add a 2-4 item Glossary only when necessary.
+- Prioritize the one-minute insight. Make five-minute details available but not mandatory to understand the main change.
 
-For simple PRs, this may be a short before/after and one diagram or no diagram. For complex PRs, add only enough detail to follow cause and effect. Use a tiny **Glossary** (2–4 project-specific terms) only if it removes confusion; otherwise define terms inline.
+### Concerns (only material, after the tour)
 
-### Concerns (only if substantive)
+State observed vs suspected, likely impact, and clickable evidence. Investigate first. Don't automatically warn about external APIs, missing tests, perf or hypothetical clients. Keep concise.
 
-Evidence-based, prioritized, with verified source links. Distinguish observed behavior from suspected issue and explain impact in one or two sentences. Do not add perf/API/test warnings by reflex.
+### Edge cases worth exploring (optional)
 
-### Edge cases worth exploring (only if genuinely useful)
+At most two consequential scenarios grounded in changed code and intent, preferably unconsidered input, transitions, ordering, nulls, scale or permissions. Never merely ask whether clearly intentional behavior is intended, and never restate Concerns.
 
-At most two *new* consequential cases anchored in actual code, not reworded Concerns or requests to confirm the obvious. Omit if none.
+### Runtime / images (only if `--include-images`)
 
-### Runtime and screenshot notes (only with `--include-images`)
+State runtime SHA, whether launched, screenshot status, safety limitation and cleanup in 1-3 short bullets. Put this **last**, not in the executive summary unless the screenshot directly illustrates the main outcome.
 
-Briefly state whether app was run, actual SHA, isolation, screenshot, safety limitations, and cleanup. Do not expose connection strings, credentials, identities, or sensitive data.
+# Markdown report & optional runtime screenshot
 
-# Markdown report and image embedding
+- Without `--include-images`, answer directly in chat; write a Markdown artifact only if requested or helpful in the active client. With it, produce a standalone Markdown report **outside tracked repository files**, using standard fenced `mermaid` and relative image links `![Caption](images/view.png)` so ordinary VS Code Markdown preview works. Provide a working link to the report; **embed sanitized screenshots in the report** rather than merely listing filename or absolute path. If chat supports embedding sanitized local images, include them there too.
+- Read the locally installed **Aspire and Playwright skills** before executing anything. Use their documented commands, with Aspire `--isolated`; do not assume it isolates external databases, SOAP, Hangfire, jobs, storage or email.
+- Never create/remove/prune worktrees. For screenshots, use the **user-selected linked worktree** at the exact source SHA. If clean and on another commit, switch that existing linked worktree to the exact source SHA, verify, and leave it there afterward. If not a linked worktree or not clean, skip runtime and continue the review. No stash/reset/clean. Normal review never switches.
+- Inspect only **minimal startup/configuration evidence** needed to evaluate side effects. Never print raw development settings, environment variables, secrets, credentials or connection strings, even in intermediate terminal output or session traces. Never put passwords into commands or command history. Favor code inspection and safely sanitized summaries; never assume local DB means safe side effects.
+- Do not inspect Hangfire tables, query a live database, enumerate jobs or perform environmental audits by default. If a real unresolved migration/background job/outbound-write risk exists, require verified safe isolation or skip runtime. Do not run migrations, create/edit data, send messages or trigger business actions merely to get a screenshot. Do not bypass TLS verification for convenience.
+- Capture only a representative **read-only UI**, after preventing sensitive data from appearing; redact before saving/embedding if needed. If reliable redaction isn't possible, omit screenshot and explain. Stop only processes started by this run, close the browser, verify worktree cleanliness.
+- `--include-images` authorizes *attempting the safe workflow*, not unrestricted access to databases, credentials, external services or permissions. Assisted Permissions is enforced by the host. Never circumvent it; reduce prompts by avoiding unnecessary exploration and using narrowly scoped actions.
 
-- Render the answer directly in chat **and**, when `--include-images` is used, write a **self-contained Markdown report** alongside any approved, safely sanitized screenshot(s) in a user-visible session artifacts directory **outside the repository** (or a user-designated destination). Do not silently modify tracked files.
-- Use a normal relative Markdown image reference in the report: `![Caption](images/screenshot.png)` so VS Code Markdown preview displays it. Use fenced `mermaid` blocks in the same report; avoid relying on chat-only `iframe` representations.
-- Provide a link to the Markdown report, not just a filesystem path. Embed the screenshot in the chat when the client supports local images and it contains no sensitive content; otherwise link the report/image and say why it is not embedded. Never print local absolute paths that include secrets or identities unnecessarily.
-- If a screenshot contains personal details, emails, authentication tokens or sensitive business data, **redact or mask it before including or publishing**. If trustworthy redaction is not feasible, omit it and explain briefly. Do not screenshot secrets or credential entry.
-- Do not put reports, images or temporary artifacts into Git-managed folders unless the user explicitly requests it.
+# Output quality check
 
-# Optional runtime screenshots: only `--include-images`
+Before answering, check: (1) Can someone state the PR's central change in one minute? (2) Does each visual answer a distinct question faster than prose? (3) Are data shapes, business rules and boundary changes prominent when material? (4) Do diagrams use real class names, correctly distinguish calls/composition/data returns, and show actual causal sequencing? (5) Are all review-path file references clickable and accurate? (6) Are claims supported by source-ref evidence, with no uncommitted attribution or leaked secrets?
 
-Normal PR review is strictly code-only and read-only. Runtime is explicit opt-in, and **failure must not block the written review**.
-
-1. Read the installed Aspire and Playwright skill instructions if available. Do not invent their commands. Use Aspire's documented `--isolated` mode; it isolates processes, **not necessarily SQL, SOAP, Hangfire, storage, email or other external systems**.
-2. Never create/remove/prune Git worktrees. Use a user-selected existing linked worktree only. Resolve source SHA; if the active linked worktree is clean and at a different SHA, detach/switch that worktree to the source SHA and verify it. Otherwise skip runtime. Never stash, reset, clean or alter other worktrees. For normal analysis, never switch.
-3. Inspect *minimal relevant configuration and startup code* to rule out dangerous side effects. **Never dump `appsettings.Development.json`, environment variables, user secrets, connection strings or credentials to chat/terminal logs.** Inspect safe key names, code wiring or sanitized summaries, not raw values. Use programmatic booleans for local-versus-remote host checks without echoing values.
-4. Avoid speculative and repeated environmental audits. In particular, **do not query Hangfire tables, run `sqlcmd`, enumerate production/live data or inspect job queues by default**. Check source registration and startup behavior first. If a runtime dependency or migration risk is material and cannot be verified safely from code, skip the screenshot or ask for narrowly scoped authorization; `--include-images` is **not** permission to inspect arbitrary database tables.
-5. Only after a safety check, use the installed Aspire skill to start the AppHost isolated. If jobs, migrations or outbound writes might occur, use a verified safe configuration or decline to launch; never silently disable safety checks or alter app configuration. Use Playwright for a representative read-only path. Prefer a single screenshot that shows the changed UI, with sensitive fields masked before capture. Do not submit destructive actions, hard-code passwords in terminal commands, or disclose authentication secrets.
-6. Stop only processes and resources you started, clean up browser sessions and check the worktree is clean. Leave the worktree on the source SHA if switched, and report that fact.
-
-## Assisted Permissions reality
-
-Skill text describes **allowed intent**, not an approval bypass. The host's Assisted Permissions policy may still require approval for commands, SQL operations, browser login and application execution. Do not try to evade it by disguising commands or aggregating commands to avoid review. Reduce prompts instead by reusing approved tooling, choosing minimal safe commands, not launching auxiliary audits, and asking only for narrowly justified actions. Do not expect `--include-images` to authorize credentials or database inspection.
-
-# Style model (not an output template)
-
-"The toolbar moved into the parent, so the parent must initialize the toggle after the required data loads. The effects can finish in either order; the last completion changes the loading state, which gives the parent a reliable point to initialize once per selected tab. The cached key preserves the user's later choice." Explain the *why*, not just the renamed methods. Validate these details for each actual PR; never copy the example as fact.
+**Style model, not a template:** "The toolbar moved into the parent, so the parent must initialize the toggle after all required data loads. Those loads can finish in either order. The final completion changes the loading state, allowing the parent to initialize once per card set and tab without overwriting the user's later choice." Explain the **why** whenever the design initially looks surprising; verify such facts for each different PR.
